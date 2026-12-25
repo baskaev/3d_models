@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Вакуумный захват листов: 3D-модель</title>
+<meta name="claude:search" content="Интерактивная 3D-модель пневматического вакуумного манипулятора для листового материала. Можно управлять захватом кнопками, запускать цикл переноса листа, разбирать узлы и смотреть потоки воздуха.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dde2e3;--panel:#f6f7f6;--ink:#17242b;--mut:#53656d;--line:#aab7bc;--blue:#0a78d1;--hot:#f2b705;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1c272d;--panel:#26343b;--ink:#eaf0f2;--mut:#a3b4bb;--line:#465961;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1c272d;--panel:#26343b;--ink:#eaf0f2;--mut:#a3b4bb;--line:#465961;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.35 "IBM Plex Sans Condensed",sans-serif;display:flex;flex-direction:column}
+header,footer{background:var(--panel);padding:8px 12px}header{border-bottom:3px solid var(--hot)}
+h1{font-size:18px;margin:0}#st{color:var(--mut)}
+#stage{flex:1;position:relative;overflow:hidden;min-height:200px}canvas{display:block;touch-action:none}
+.lb{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:1px 6px;font-size:12px;white-space:nowrap;cursor:pointer;color:var(--ink)}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;stroke:var(--hot);stroke-width:1.5;fill:none}#info{position:relative;background:var(--panel);border-left:4px solid var(--blue);padding:8px 28px 8px 10px;display:none}
+#x{position:absolute;right:2px;top:2px;border:0;background:none}
+.row{display:flex;gap:6px;overflow-x:auto;padding:3px 0}
+button{font:600 14px "IBM Plex Sans Condensed",sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-bottom-width:3px;border-radius:5px;padding:7px 11px;white-space:nowrap;cursor:pointer}
+button.on{background:var(--blue);border-color:var(--blue);color:#fff}button:focus-visible{outline:3px solid var(--hot)}
+#parts button{font-weight:400;font-size:13px;padding:3px 8px}
+main{flex:1;display:flex;min-height:0}aside{width:370px;overflow:auto;background:var(--panel);padding:8px 14px;border-left:1px solid var(--line)}[hidden]{display:none!important}
+aside h2{font-size:19px;margin:8px 0 4px}aside h3{font-size:15px;margin:10px 0 2px;color:var(--blue)}aside p{margin:4px 0}aside ol{margin:4px 0;padding-left:22px}aside li{border-left:3px solid var(--hot);padding-left:6px;margin-bottom:3px}aside .row{flex-wrap:wrap}
+.stepping #ctl,.stepping #parts,.stepping #corn{display:none}@media(max-width:700px){main{flex-direction:column}aside{width:auto;height:45%}}</style></head><body>
+<header><h1>Вакуумный захват листового материала</h1><button id="go" class="on">Пошаговый разбор работы</button><div id="st">Нажмите «Полный цикл» или управляйте по шагам. Левая кнопка: вращать, правая: двигать, колесо: масштаб к курсору, двойной клик: приблизить точку. Нажмите на трубку, чтобы узнать, куда она идёт.</div></header>
+<main><div id="stage"><svg><path id="lead"/></svg></div>
+<aside id="guide" hidden></aside></main>
+<footer><div id="info"><b></b><div></div><button id="x" aria-label="Закрыть">✕</button></div><div class="row" id="ctl"></div><div class="row" id="parts"></div></footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const T3=THREE,V=(x,y,z)=>new T3.Vector3(x,y,z),$=s=>document.querySelector(s);
+const stage=$('#stage'),R=new T3.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));stage.prepend(R.domElement);
+const S=new T3.Scene(),cam=new T3.PerspectiveCamera(40,1,.5,300);cam.position.set(20,19,28);
+const oc=new T3.OrbitControls(cam,R.domElement);oc.target.set(-2,4,-2);oc.enableDamping=true;oc.dampingFactor=.12;oc.screenSpacePanning=true;oc.rotateSpeed=.7;oc.minDistance=3;oc.maxDistance=90;oc.keys={LEFT:'ArrowLeft',UP:'ArrowUp',RIGHT:'ArrowRight',BOTTOM:'ArrowDown'};oc.listenToKeyEvents(window);oc.keyPanSpeed=30;
+S.add(new T3.HemisphereLight(0xffffff,0x445055,.5));const sun=new T3.DirectionalLight(0xffffff,.45);sun.position.set(8,20,12);S.add(sun);
+const AL=0xb9c0c4,DK=0x4a5156,BK=0x1c1e20,BL=0x1289e0,RD=0xd8362f,KR=0xc9a064,GR=0x3fae55,ST=0x8a9398;
+const noise=(base,amp)=>{const c=document.createElement('canvas');c.width=c.height=256;const k=c.getContext('2d');k.fillStyle=`rgb(${base},${base},${base})`;k.fillRect(0,0,256,256);for(let i=0;i<9000;i++){const v=base+(Math.random()-.5)*amp|0;k.fillStyle=`rgb(${v},${v},${v})`;k.fillRect(Math.random()*256,Math.random()*256,i%60?2:30,i%60?2:1)}const t=new T3.CanvasTexture(c);t.wrapS=t.wrapT=T3.RepeatWrapping;return t};
+const grain=noise(215,80);
+function mesh(g,c,x,y,z,p,o){const m=new T3.Mesh(g,new T3.MeshStandardMaterial(Object.assign({color:c,roughness:.65,metalness:.25,roughnessMap:grain,bumpMap:grain,bumpScale:.008},o)));m.position.set(x,y,z);p.add(m);m.castShadow=m.receiveShadow=true;return m}
+const box=(w,h,d,c,x,y,z,p,o)=>mesh(new T3.BoxGeometry(w,h,d),c,x,y,z,p,o);
+const cyl=(r,h,c,x,y,z,p,o)=>mesh(new T3.CylinderGeometry(r,r,h,20),c,x,y,z,p,o);
+const grp=(p,x=0,y=0,z=0)=>{const g=new T3.Group();g.position.set(x,y,z);p.add(g);return g};
+function tube(p,c,r=.07){const m=mesh(new T3.BufferGeometry(),c,0,0,0,p);m.set=a=>{m.curve=new T3.CatmullRomCurve3(a.map(q=>V(...q)));m.geometry.dispose();m.geometry=new T3.TubeGeometry(m.curve,48,r,8)};return m}
+const L=grp(S),G=grp(L),C=grp(S);
+const parts={},ex=[];
+function part(id,name,text,parent,off,anchor){const g=grp(parent);g.userData.id=id;parts[id]={g,name,text,a:V(...anchor)};ex.push([g,V(...off),V(0,0,0)]);return g}
+// детали
+R.shadowMap.enabled=true;sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-25,right:25,top:25,bottom:-25,far:70});
+{const e=new T3.Scene();e.background=new T3.Color(0x666a6e);[[0,9,0],[9,2,3],[-9,3,-3]].forEach(p=>{const m=new T3.Mesh(new T3.BoxGeometry(7,7,1),new T3.MeshBasicMaterial({color:0xffffff}));m.position.set(...p);m.lookAt(0,0,0);e.add(m)});S.environment=new T3.PMREMGenerator(R).fromScene(e,.04).texture}
+const CH={metalness:.9,roughness:.22},BR=0xb9a675,glass=[];
+const hex=(r,h,c,x,y,z,p,n=6)=>mesh(new T3.CylinderGeometry(r,r,h,n),c,x,y,z,p,CH);
+const bolt=(p,x,y,z)=>{hex(.11,.1,AL,x,y,z,p,20);hex(.055,.02,BK,x,y+.055,z,p)};
+const lathe=(p,pts,c,y,o)=>mesh(new T3.LatheGeometry(pts.map(a=>new T3.Vector2(...a)),32),c,0,y,0,p,Object.assign({side:2},o));
+const ring=(p,r,w,c,y)=>mesh(new T3.TorusGeometry(r,w,8,24),c,0,y,0,p,CH).rotation.x=Math.PI/2;
+function fit(p,pos,d,c=GR){const g=grp(p,...pos),n=V(...d).normalize();g.quaternion.setFromUnitVectors(V(0,1,0),n);hex(.14,.09,BR,0,0,0,g);hex(.11,.2,AL,0,.14,0,g,20);ring(g,.085,.035,c,.26);return V(...pos).addScaledVector(n,.27).toArray()}
+function tag(p,text,w,h,x,y,z,bg='#e8e8e2',fg='#111'){const c=document.createElement('canvas');c.width=256;c.height=256*h/w;const k=c.getContext('2d');k.fillStyle=bg;k.fillRect(0,0,c.width,c.height);k.fillStyle=fg;k.textAlign='center';k.textBaseline='middle';k.font='bold 40px sans-serif';k.fillText(text,128,c.height/2,240);const m=mesh(new T3.PlaneGeometry(w,h),0xffffff,x,y,z,p,{map:new T3.CanvasTexture(c)});m.rotation.x=-Math.PI/2;return m}
+const sh=new T3.Shape(),sq=[[-.21,.21],[-.045,.21],[-.045,.16],[-.1,.16],[-.1,.1],[-.04,.075],[.04,.075],[.1,.1],[.1,.16],[.045,.16],[.045,.21]];
+for(let k=0;k<4;k++)sq.forEach(([x,y],i)=>{const a=-k*Math.PI/2,X=x*Math.cos(a)-y*Math.sin(a),Y=x*Math.sin(a)+y*Math.cos(a);sh[k||i?'lineTo':'moveTo'](X,Y)});
+const hole=new T3.Path();hole.absarc(0,0,.04,0,7);sh.holes.push(hole);
+function prof(p,len,x,y,z,alongZ,c=AL){const g=new T3.ExtrudeGeometry(sh,{depth:len,bevelEnabled:false});g.translate(0,0,-len/2);if(!alongZ)g.rotateY(Math.PI/2);mesh(g,c,x,y,z,p,{metalness:.7,roughness:.4})}
+const fr=part('frame','Рама из профиля','Алюминиевый профиль с T-пазами: две продольные балки и поперечины.',G,[0,0,0],[2,0,1]);
+[-1,1].forEach(k=>{prof(fr,11.2,0,-.1,k*.95);prof(fr,7.6,k*5,-.52,0,true,DK);[-5,5].forEach(x=>bolt(fr,x,.14,k*.95))});
+box(3,.16,2.6,AL,0,.19,0,fr);for(const x of[-1.35,-.45,.45,1.35])for(const z of[-1.15,1.15])bolt(fr,x,.31,z);
+for(let i=0;i<40;i++)cyl(.02+.05*(i*7%5)/5,.005,BK,-1.4+(i*37%28)/10,.273,-1.2+(i*53%24)/10,fr);
+const rot=part('rotary','Поворотный узел','Стойки и плиты крепят раму к стреле и дают поворот вокруг вертикальной оси.',G,[0,2.2,0],[1.3,1.4,0]);
+for(const x of[-.85,.85])for(const z of[-.7,.7]){cyl(.13,1.15,AL,x,.84,z,rot,CH);hex(.19,.08,ST,x,.32,z,rot,20);bolt(rot,x,1.6,z)}
+box(2.3,.2,1.9,AL,0,1.45,0,rot);cyl(.55,.14,DK,0,1.62,0,rot);cyl(.45,.3,ST,0,1.81,0,rot,CH);
+const ej=part('ejector','Эжектор с клапаном (24 В)','Сжатый воздух проходит через сопло и создаёт разрежение. Выхлоп идёт в белый глушитель.',G,[-1,3,-4],[-.6,.9,-1.1]);
+box(1.45,.36,.55,AL,-.5,.46,-1.05,ej,CH);box(1.45,.01,.012,BK,-.5,.645,-1.2,ej);[-.95,-.1].forEach(x=>bolt(ej,x,.67,-1.25));
+box(.3,.34,.45,BK,-1.38,.46,-1.05,ej);tag(ej,'24V DC 1.5W',.42,.14,-1.38,.64,-1.05,'#111','#ddd').rotation.z=Math.PI/2;
+[[.12,.2,.22],[.2,.75,.66],[.17,.14,1.1]].forEach(([r,h,x])=>cyl(r,h,0xeeeade,x,.46,-1.05,ej).rotation.z=Math.PI/2);
+const eIn=fit(ej,[-.85,.64,-.98],[0,1,0],BL),eOut=fit(ej,[-.2,.64,-.98],[0,1,0],BL);
+const fl=part('filter','Вакуумный фильтр','Прозрачная колба с гофрированным элементом ловит бумажную пыль перед эжектором.',G,[4,2,-3],[1.3,1.3,-.5]);
+const fb=grp(fl,1.25,0,-.45);lathe(fb,[[.4,1.05],[.4,.45],[.36,.3],[.25,.25],[0,.24]],0xdfeaf0,0,{transparent:true,opacity:.28,roughness:.05});
+for(let i=0;i<20;i++){const a=i*Math.PI/10;box(.09,.55,.025,0xd8d2c0,.19*Math.cos(a),.68,.19*Math.sin(a),fb).rotation.y=-a}
+ring(fb,.41,.05,DK,1.05);cyl(.44,.24,DK,0,1.18,0,fb,CH);const fIn=fit(fb,[-.42,1.18,0],[-1,0,0]),fOut=fit(fb,[.42,1.18,0],[1,0,0]);
+[fIn,fOut].forEach(p=>{p[0]+=1.25;p[2]-=.45});
+box(.5,.1,.5,DK,1.25,1.33,-.45,fl);
+const ds=part('dist','Распределительный блок','Делит вакуум от фильтра на четыре присоски.',G,[0,2.5,4],[.6,.9,.7]);
+box(.75,.45,.65,AL,.5,.5,.75,ds,CH);bolt(ds,.25,.75,.52);bolt(ds,.75,.75,.98);
+const dIn=fit(ds,[.5,.75,.75],[0,1,0],BL),dOut=[[[.1,.5,.6],[-1,0,0]],[[.1,.5,.95],[-1,0,0]],[[.9,.5,.6],[1,0,0]],[[.9,.5,.95],[1,0,0]]].map(a=>fit(ds,...a));
+const rg=part('reg','Регулятор давления Festo','Задаёт давление для цилиндров. Манометр 0–16 бар, снизу ручка настройки.',G,[-4,2,3],[-2.3,1.2,.9]);
+box(.8,.8,.6,0xd5d7d2,-2.3,.55,.9,rg,CH);tag(rg,'D2 max 12 bar',.76,.14,-2.3,.96,.68);
+const dial=tag(rg,'',.5,.5,-2.3,.97,.98,'#fff');{const k=dial.material.map.image.getContext('2d');k.strokeStyle=k.fillStyle='#1568c4';k.font='bold 22px sans-serif';for(let i=0;i<=32;i++){const a=2.35+i*.147;k.lineWidth=i%4?2:5;k.beginPath();k.moveTo(128+90*Math.cos(a),128+90*Math.sin(a));k.lineTo(128+112*Math.cos(a),128+112*Math.sin(a));k.stroke();if(!(i%4))k.fillText(i/2,128+68*Math.cos(a),128+68*Math.sin(a))}k.fillText('FESTO',128,172);k.lineWidth=7;k.beginPath();k.moveTo(128,128);k.lineTo(65,165);k.stroke()}
+const kn=grp(rg,-2.3,.55,1.2);kn.rotation.x=Math.PI/2;hex(.38,.18,DK,0,.1,0,kn,40);cyl(.29,.75,BK,0,.55,0,kn);box(.16,.22,.1,BL,0,.8,-.28,kn);
+box(1.3,.12,.6,DK,-2.05,.21,.9,rg);
+const rIn=fit(rg,[-2.75,.55,.9],[-1,0,0]),rOut=fit(rg,[-1.85,.55,.9],[1,0,0]);
+const vl=part('valve','Распределитель 5/2 цилиндров','Переключает воздух: канал A выдвигает штоки, канал B втягивает.',G,[-1,3.5,3],[-.8,.8,.8]);
+box(1,.35,.45,AL,-.8,.45,.8,vl,CH);box(.28,.38,.47,BK,-1.42,.47,.8,vl);tag(vl,'5/2',.4,.2,-.8,.63,.8);
+const vIn=fit(vl,[-.8,.45,1.03],[0,0,1],BL),vA=fit(vl,[-1.05,.63,.65],[0,1,0]),vB=fit(vl,[-.45,.63,.65],[0,1,0]);
+// щуп и датчики
+const pr=part('probe','Щуп и индуктивные датчики','Щуп первым касается стопки и поднимается. Нижний датчик даёт замедление, верхний — останов. Так захват находит лист при любой высоте стопки.',G,[3,1.5,4],[4.4,1,1.7]);
+const pin=grp(pr,4.4,0,1.7);cyl(.07,3.3,DK,0,-1.1,0,pin);cyl(.27,.55,ST,0,.75,0,pin);box(.35,.25,.8,BK,4.4,-.3,1.4,pr);
+const leds=[-.05,.4].map(y=>{box(.3,.25,.45,BK,4.05,y,1.62,pr);cyl(.1,.5,AL,3.7,y,1.7,pr).rotation.z=Math.PI/2;return mesh(new T3.SphereGeometry(.09),0x553311,3.45,y+.1,1.7,pr)});box(.14,1,.14,DK,4.05,.1,1.4,pr);
+// углы
+const cupP=[[.1,.34],[.2,.32],[.2,.23],[.31,.19],[.21,.14],[.34,.1],[.49,0],[.44,0],[.3,.07]];
+const cu=part('cups','Углы с присосками','С цилиндром: три трубки (две на цилиндр, одна на присоску). Без цилиндра: пружинный толкатель и одна трубка.',G,[0,0,0],[-5,.4,3.4]);
+const cups=[];for(const x of[-5,5])for(const z of[-3.4,3.4]){const u=grp(cu,x,0,z),c={x,z,u,cyl:x<0},d=-Math.sign(x);ex.push([u,V(-d*1.8,-1.2,Math.sign(z)*1.2),V(0,0,0)]);u.userData.base=V(x,0,z);
+const a=c.a=grp(u);box(.6,.18,.6,DK,0,-.25,0,a);const bar=mesh(new T3.CylinderGeometry(.24,.24,1.5,28,1,true),0xd5dade,0,-.6,0,a,Object.assign({side:2,transparent:true},CH));glass.push(bar);
+[-1.4,.2].forEach(y=>{hex(.29,.22,AL,0,y,0,a,8);ring(a,.25,.025,DK,y+.13)});hex(.17,.12,ST,0,-1.57,0,a);
+c.pa=fit(a,[d*.27,.2,0],[d,0,0]);c.pb=fit(a,[d*.27,-1.4,0],[d,0,0]);
+const mv=c.m=grp(a);cyl(.215,.16,BR,0,-1.1,0,mv);cyl(.075,1.35,0xe8edf0,0,-1.75,0,mv,CH);hex(.15,.14,AL,0,-2.12,0,mv);lathe(mv,cupP,0x8c8f86,-2.56,{roughness:.9,metalness:0});c.pc=fit(mv,[d*.1,-2.18,0],[d,0,0],BL);
+const b=c.b=grp(u);cyl(.09,2.1,ST,0,-1.25,0,b,CH);for(let y=-1.1;y<-.15;y+=.07)ring(b,.095,.016,ST,y);[-.62,-.3].forEach(y=>hex(.2,.11,AL,0,y,0,b));
+mesh(new T3.TubeGeometry(new T3.CatmullRomCurve3(Array.from({length:120},(_,i)=>V(.17*Math.cos(i*.63),-2.15+i*.011,.17*Math.sin(i*.63)))),360,.028,6),DK,0,0,0,b,CH);lathe(b,cupP,0x8c8f86,-2.56,{roughness:.9,metalness:0});c.ps=fit(b,[0,-.18,0],[0,1,0],BL);
+c.at=q=>[q[0]+x,q[1],q[2]+z];cups.push(c)}
+// стрела
+const bm=part('boom','Стрела и трассы','Несёт захват. Вдоль неё идут красные и синие трубки и кабели датчиков к зелёному разветвительному блоку.',L,[0,4.5,0],[0,2.9,-5]);
+[-.55,.55].forEach(x=>{prof(bm,13,x,2.15,-5.7,true);prof(bm,13,x,2.57,-5.7,true)});[.5,-3,-9].forEach(z=>{box(1.8,.16,.55,AL,0,2.86,z,bm);[-.6,.6].forEach(x=>cyl(.1,.12,DK,x,2.98,z,bm))});
+box(.45,.35,1.5,GR,0,2.95,-6,bm);for(let i=0;i<4;i++){cyl(.12,.35,BK,0,3.27,-6.5+i*.33,bm);const c=tube(bm,0x777d80,.04);c.set([[0,3.37,-6.5+i*.33],[.5,4,-6.3+i*.3],[.8,3,-7],[.8,2.3,-11]])}
+// колонна, пневмоподготовка
+box(30,.3,1,DK,0,.15,-12,S);box(1.1,15,1.1,0x6d777d,0,7.6,-12.6,C);const car=box(2,2.2,1.8,DK,0,0,-12.2,C);
+const fq=part('frl','Подготовка воздуха Metal Work','Стоит на шкафу: отсечной клапан, фильтр-регулятор с манометром, электроклапан и модуль с манометром. Отсюда воздух идёт на машину.',S,[0,0,0],[-19,8.6,-8.5]);
+box(6,10,.8,0xcfd2d0,-19,5,-9.5,fq);[-2,-.65,.95,2.3].forEach((d,i)=>{box(1.25,1.5,.8,BK,-19+d,6,-8.7,fq);box(1.25,.35,.85,0xb5573a,-19+d,6.9,-8.7,fq);if(i%2){cyl(.45,.1,0xffffff,-19+d,6,-8.25,fq).rotation.x=Math.PI/2;box(.06,.4,.03,BK,-18.9+d,6.1,-8.18,fq).rotation.z=-.7}});
+cyl(.45,1.3,DK,-19.65,7.7,-8.7,fq);cyl(.55,2,BK,-19.65,4.3,-8.7,fq);cyl(.25,.9,BK,-18.05,7.5,-8.7,fq);
+// пневмолинии
+const lines=[],rv=p=>V(...p).applyAxisAngle(V(0,1,0),v.r).toArray();
+function line(name,info,par,real,func,kind,fn,c){const m=tube(par,real,.06);Object.assign(m,{real,func,kind,fn,c});m.userData.line={name,info};lines.push(m)}
+const SU=0xe5443c,VA=0x9b59ff,EA=0x2ecc71,EB=0xf39c12,up1=(p,h=.5)=>[p[0],p[1]+h,p[2]];
+line('Подача на эжектор: от панели','Пневмопанель → каретка колонны.',S,RD,SU,'s',()=>[[-17,6,-8.6],[-15,2,-10.5],[v.x-3,.6,-11.3],[v.x-1.2,v.y/2+1,-11.6],[v.x-.82,v.y+2.2,-11.8]]);
+line('Подача на эжектор: по стреле','Каретка → вдоль стрелы → вход эжектора.',L,RD,SU,'s',()=>{const p=rv(eIn);return[[-.82,2.2,-11.8],[-.82,2.2,-5],[-.82,2.2,-.8],[-1.8,2.5,.2],up1(p,1),p]});
+line('Воздух цилиндров: от панели','Пневмопанель → каретка колонны.',S,BL,SU,'c',()=>[[-17,5.5,-8.6],[-14,1.5,-10],[v.x-3,.5,-10.9],[v.x-1.3,v.y/2+1,-11.4],[v.x-.95,v.y+2.55,-11.8]]);
+line('Воздух цилиндров: по стреле','Каретка → вдоль стрелы → вход регулятора.',L,BL,SU,'c',()=>{const p=rv(rIn),o=rv([-3.4,1.2,.9]);return[[-.95,2.55,-11.8],[-.95,2.55,-5],[-.95,2.55,-.5],[-2.3,2.8,.6],o,p]});
+line('Регулятор → распределитель','Воздух с заданным давлением.',G,BL,SU,'c',()=>[rOut,[-1.5,.6,1.4],[-.8,.45,1.6],vIn]);
+line('Фильтр → эжектор','Вакуумный канал (поток воздуха идёт к эжектору).',G,BL,VA,'v',()=>[fIn,[.4,1.4,-.5],[.1,1.2,-1],up1(eOut,.4),eOut]);
+line('Распределительный блок → фильтр','Общий вакуумный канал.',G,BL,VA,'v',()=>[dIn,up1(dIn,.6),[1.9,1.4,.3],[2,1.2,-.4],fOut]);
+cups.forEach((c,i)=>{const sx=Math.sign(c.x),sz=Math.sign(c.z),n='Угол '+(i+1)+': ';
+const way=(a,b,y,off)=>[a,[sx*.9+(sx<0?-.6:.6),y,sz*(.55+off)],[sx*3.4,.3+off,sz*(.9+off)],[c.x-sx*.7,y,c.z-sz*(.5-off)],b];
+line(n+'вакуум к присоске','Присоска → распределительный блок.',G,BL,VA,'v',()=>{const h=c.cyl?c.m.position.y:0,b=c.at(c.cyl?c.pc:c.ps);if(c.cyl)b[1]+=h;return way(dOut[i],b,c.cyl?-.2:.5,0).reverse()},c);
+line(n+'цилиндр A (выдвинуть)','Распределитель 5/2 → верхний порт цилиндра. Шток идёт вниз.',G,BL,EA,'a',()=>way(vA,c.at(c.pa),.75,.14),c);
+line(n+'цилиндр B (втянуть)','Распределитель 5/2 → нижний порт цилиндра. Шток поднимает край.',G,BL,EB,'b',()=>way(vB,c.at(c.pb),-.7,.28),c)});
+// стопка, поддон, ограждение
+function pallet(x){for(const z of[-3.5,0,3.5])box(12,.12,.9,0x9c7442,x,1.2,z,S);for(let i=-2;i<=2;i++)box(1.6,.25,8,0xb88a4e,x+i*2.6,1.375,0,S);for(const a of[-5,0,5])for(const z of[-3.5,0,3.5])box(1,.7,.9,0x9c7442,x+a,.9,z,S);for(let i=-6;i<=6;i+=1.5)cyl(.3,9,ST,x+i,.3,0,S).rotation.x=Math.PI/2}
+pallet(-9);pallet(9);
+const floorTex=noise(200,90);floorTex.repeat.set(8,6);mesh(new T3.BoxGeometry(60,.1,40),0x7c8082,-2,-.05,-4,S,{map:floorTex,metalness:0,roughness:.95});
+for(const z of[-4.6,4.6])box(30,.45,.25,DK,0,.25,z,S);
+const pile=(x,y)=>Array.from({length:40},(_,i)=>box(12,.1,8,i%2?KR:0xbd945a,x,y+i*.12+.06,0,S));
+const stackA=pile(-9,1.5),stackB=pile(9,1.5);
+for(const x of[-15.2,-2.8])for(const z of[-2.5,2.5])box(.15,6,.5,ST,x,3,z,S);
+for(let x=-22;x<=18;x+=.8)box(.06,11,.06,BK,x,5.5,-15,S);for(let y=1;y<=11;y+=2.5)box(40,.08,.08,BK,-2,y,-15,S);
+// лист на захвате
+const sheet=mesh(new T3.BoxGeometry(12,.11,8,30,1,1),KR,0,-2.62,0,G),base=sheet.geometry.attributes.position.array.slice();
+// частицы воздуха
+const dots=(c,n,p)=>Array.from({length:n},()=>mesh(new T3.SphereGeometry(.07,8,6),c,0,0,0,p,{emissive:c}));
+lines.forEach(l=>l.d=dots(l.kind==='v'?0x9fe4ff:0xffc2b5,l.parent===S?10:6,l.parent));
+const puff=dots(0xffffff,8,G);puff.forEach(p=>{p.material.transparent=true;p.material.opacity=.55});
+// состояние
+const v={x:-9,y:10,r:0,p:0,e:0},t={...v},sp={x:6,y:3.2,r:1.6,p:1.6,e:1};
+let vac=false,blow=false,held=false,fall=null,n=30,m=0,queue=[],cur=null,clockStep=0,loop=false,labels=false,air=false,last='',func=false,inside=false,pick=null,follow=false,gs=null,idx=0,auto=false,idle=0;
+const atA=()=>Math.abs(v.x+9)<.3,atB=()=>Math.abs(v.x-9)<.3,surf=()=>atA()?1.5+n*.12:atB()?1.5+m*.12:1.5;
+const contact=()=>surf()+2.56+(held?.12:0),say=s=>$('#st').textContent=s;
+const step=(text,f,w=.2)=>({text,f,w});
+const up=()=>step('Подъём',()=>t.y=10);
+const go=x=>[up(),step(x<0?'Перемещение к стопке':'Перенос к поддону',()=>t.x=x)];
+const down=()=>[step('Выравнивание захвата',()=>{t.r=0;t.p=0}),step('Опускаемся: щуп ищет поверхность',()=>{if(atA()||atB())t.y=contact();else say('Сначала переместите захват к стопке или поддону')})];
+const cycle=()=>[step('Начало цикла',()=>{if(!held&&n===0){n=30;m=0}blow=false}),...go(-9),...down(),step('Эжектор включён: присоски берут лист',()=>vac=true,.9),step('Цилиндры приподнимают край, нижний лист отлипает',()=>t.p=1,.8),step('Край опущен',()=>t.p=0),...go(9),...down(),step('Вакуум снят, сдув: лист лёг на поддон',()=>{vac=false;blow=true},.9),step('Сдув выключен',()=>blow=false),...go(-9)];
+function run(list){loop=false;queue=list;cur=null;t.x=v.x;t.y=v.y}
+const btns={};
+[['Полный цикл',()=>{run(cycle());loop=true}],['Стоп',()=>{run([]);t.r=v.r;t.p=v.p;blow=false;say('Остановлено')}],['К стопке',()=>run(go(-9))],['К поддону',()=>run(go(9))],['Опустить',()=>run(down())],['Поднять',()=>run([up()])],['Вакуум',()=>{vac=!vac;blow=false;say(vac?'Вакуум включён':'Вакуум выключен')}],['Сдув',()=>{blow=!blow;vac=false;say(blow?'Сдув включён':'Сдув выключен')}],['Поднять край',()=>{t.p=t.p?0:1}],['Повернуть 90°',()=>{if(v.y<9)say('Сначала поднимите захват');else t.r=t.r?0:Math.PI/2}],['Разобрать',()=>{run([]);t.e=t.e?0:1;t.r=v.r}],['Воздух',()=>air=!air],['Подписи',()=>labels=!labels],['Цвета по назначению',()=>{func=!func;info('Цвета трубок',func?'Красный: подача. Фиолетовый: вакуум. Зелёный: выдвинуть штоки. Оранжевый: втянуть.':'Цвета как на машине.')}],['Цилиндры насквозь',()=>inside=!inside]].forEach(([name,f])=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>{if(t.e&&!['Разобрать','Подписи','Воздух','Цвета по назначению','Цилиндры насквозь'].includes(name))t.e=0;f()};$('#ctl').append(b);btns[name]=b});
+let fly=null,sel=null;
+function info(a,b){$('#info b').textContent=a;$('#info div').textContent=b;$('#info').style.display='block'}
+const glow=(P,c)=>P&&P.g.traverse(o=>o.material&&o.material.emissive.set(c));
+function show(id){glow(sel,0);pick=null;sel=parts[id];glow(sel,0x3a2c00);info(sel.name,sel.text);const p=sel.g.localToWorld(sel.a.clone()),d=cam.position.clone().sub(oc.target).setLength(id==='cups'||id==='boom'?20:9);fly=[p,p.clone().add(d)]}
+$('#x').onclick=()=>{$('#info').style.display='none';glow(sel,0);sel=pick=null};
+for(const id in parts){const P=parts[id],b=document.createElement('button');b.textContent=P.name;b.onclick=()=>show(id);$('#parts').append(b);P.l=document.createElement('button');P.l.className='lb';P.l.textContent=P.name;P.l.onclick=b.onclick;stage.append(P.l)}
+let dx,dy;R.domElement.onpointerdown=e=>{dx=e.clientX;dy=e.clientY;fly=null};
+const hit=e=>{const r=R.domElement.getBoundingClientRect(),ray=new T3.Raycaster();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},cam);return ray.intersectObjects(S.children,true).find(h=>{for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true})};
+R.domElement.onpointerup=e=>{if(Math.hypot(e.clientX-dx,e.clientY-dy)>5||e.button)return;const h=hit(e);for(let o=h&&h.object;o;o=o.parent){if(o.userData.line){glow(sel,0);sel=null;pick=o;info(o.userData.line.name,o.userData.line.info);break}if(o.userData.id){show(o.userData.id);break}}};
+R.domElement.ondblclick=e=>{const h=hit(e);if(h)fly=[h.point,cam.position.clone().sub(oc.target).multiplyScalar(.7).add(h.point)]};
+R.domElement.addEventListener('wheel',e=>{const h=e.deltaY<0&&hit(e);if(h){const d=h.point.clone().sub(oc.target).multiplyScalar(.12);oc.target.add(d);cam.position.add(d)}},{passive:true});
+const row=(id,list)=>{const d=document.createElement('div');d.className='row';d.id=id;$('footer').prepend(d);list.forEach(([n,f])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>f(b);d.append(b)})};
+row('corn',cups.map((c,i)=>['Угол '+(i+1)+(c.cyl?': с цилиндром':': простой'),b=>{c.cyl=!c.cyl;b.textContent='Угол '+(i+1)+(c.cyl?': с цилиндром':': простой')}]));
+const view=(x,y,z,d=1)=>()=>{const p=V(v.x*d,d?v.y-1:6,d?0:-9);fly=[p,p.clone().add(V(x,y,z))]};
+row('views',[['Общий вид',()=>fly=[V(-2,4,-2),V(20,19,28)]],['Захват',view(9,8,12)],['Сверху',view(0,20,.1)],['Сбоку',view(0,1,20)],['С торца',view(-20,2,0)],['Пневмопанель',()=>fly=[V(-19,6,-8),V(-16,8,4)]],['Следить за захватом',b=>b.classList.toggle('on',follow=!follow)],['Мышь: вращать',b=>{const p=oc.mouseButtons.LEFT!==T3.MOUSE.PAN;oc.mouseButtons.LEFT=p?T3.MOUSE.PAN:T3.MOUSE.ROTATE;oc.touches.ONE=p?T3.TOUCH.PAN:T3.TOUCH.ROTATE;b.textContent=p?'Мышь: двигать':'Мышь: вращать'}]]);
+function size(){const w=stage.clientWidth,h=stage.clientHeight;R.setSize(w,h);cam.aspect=w/h;cam.fov=w<h?62:40;cam.updateProjectionMatrix()}
+new ResizeObserver(size).observe(stage);size();
+let prev=performance.now(),time=0;
+function frame(now){requestAnimationFrame(frame);const dt=Math.min((now-prev)/1000,.05);prev=now;time+=dt;
+if(!cur&&queue.length){cur=queue.shift();clockStep=0;say(cur.text);cur.f()}
+for(const k in v){let s=sp[k]*dt;if(k==='y'&&!held&&leds[0].on&&t.y<v.y)s*=.25;v[k]+=Math.max(-s,Math.min(s,t[k]-v[k]))}
+if(cur&&['x','y','r','p'].every(k=>Math.abs(v[k]-t[k])<.001)){clockStep+=dt;if(clockStep>cur.w){cur=null;if(!queue.length&&loop)queue=cycle()}}
+if(vac&&!held&&!fall&&(atA()&&n>0||atB()&&m>0)&&Math.abs(v.y-contact())<.05){atA()?n--:m--;held=true}
+if(held&&!vac){held=false;const gap=v.y-2.68-surf();if((atA()||atB())&&gap<.1)atA()?n++:m=Math.min(40,m+1);else{fall={y:v.y-2.62,s:0};say('Лист упал: вакуум сняли на высоте')}}
+L.position.set(v.x,v.y,0);C.position.x=v.x;car.position.y=v.y+2.2;G.rotation.y=v.r;
+ex.forEach(([g,o])=>{g.position.copy(o).multiplyScalar(v.e);if(g.userData.base)g.position.add(g.userData.base)});
+stackA.forEach((s,i)=>s.visible=i<n);stackB.forEach((s,i)=>s.visible=i<m);
+sheet.visible=held||!!fall;
+if(fall){fall.s+=25*dt;fall.y-=fall.s*dt;sheet.position.y=fall.y-v.y;if(fall.y<surf()){atA()?n++:atB()&&m++;fall=null}}else sheet.position.y=-2.62;
+const a=sheet.geometry.attributes.position;for(let i=0;i<a.count;i++){let k=0;cups.forEach(c=>{if(c.cyl)k=Math.max(k,1-Math.hypot(base[i*3]-c.x,base[i*3+2]-c.z)/6)});a.array[i*3+1]=base[i*3+1]+(held?v.p*.7*k*k*(3-2*k):0)}a.needsUpdate=true;sheet.geometry.computeVertexNormals();
+const touch=atA()||atB()?surf()+2.75-v.y:0,d=Math.max(0,Math.min(.3,touch),held?.19:0);pin.position.y=d;
+leds.forEach((l,i)=>{l.on=d>[.02,.15][i];l.material.emissive.set(l.on?0x33ff55:0)});
+cups.forEach(c=>{c.m.position.y=v.p*.7;c.a.visible=c.cyl;c.b.visible=!c.cyl});
+const key=[v.x,v.y,v.r,v.p,v.e>.02,cups.map(c=>+c.cyl)].join();
+if(key!==last){last=key;lines.forEach(l=>{l.set(l.fn());l.visible=v.e<.02&&(!l.c||l.c.cyl||l.kind==='v')})}
+lines.forEach(l=>{const inS=gs&&gs.l.includes(l.kind);l.material.color.set(gs?(inS?l.func:0x848a8e):func?l.func:l.real);l.material.emissive.set(l===pick?0x777700:0);
+const on=!!((gs?inS:air)&&l.visible)&&{s:vac||blow||!!(gs&&gs.first),v:vac||blow,c:true,a:t.p===0,b:t.p===1}[l.kind];l.d.forEach((o,i)=>{o.visible=on;if(on){let u=(time*.5+i/l.d.length)%1;if(blow&&l.kind==='v')u=1-u;o.position.copy(l.curve.getPointAt(u))}})});
+glass.forEach(g=>g.material.opacity=inside?.22:1);
+puff.forEach((o,i)=>{const u=(time*1.5+i/8)%1;o.visible=vac&&!!(air||gs)&&v.e<.02;o.position.set(1.15+u*1.8,.46+Math.sin(i*2.4)*u*.6,-1.05+Math.cos(i*2.4)*u*.6);o.scale.setScalar(.3+u*.7)});
+btns['Вакуум'].classList.toggle('on',vac);btns['Сдув'].classList.toggle('on',blow);btns['Полный цикл'].classList.toggle('on',loop);btns['Разобрать'].classList.toggle('on',!!t.e);btns['Воздух'].classList.toggle('on',air);btns['Подписи'].classList.toggle('on',labels);
+if(fly){oc.target.lerp(fly[0],.1);cam.position.lerp(fly[1],.1);if(cam.position.distanceTo(fly[1])<.1)fly=null}
+if(follow&&!fly){const d=V(v.x,v.y-1,0).sub(oc.target).multiplyScalar(.1);oc.target.add(d);cam.position.add(d)}oc.update();R.render(S,cam);
+const W=stage.clientWidth,H=stage.clientHeight,side=[[],[]];let paths='';
+for(const id in parts){const P=parts[id],p=P.g.localToWorld(P.a.clone()).project(cam),on=(labels||P===sel||gs&&gs.u.includes(id))&&p.z<1&&Math.abs(p.x)<1&&Math.abs(p.y)<1;P.l.style.display=on?'block':'none';if(on){P.px=(p.x+1)/2*W;P.py=(1-p.y)/2*H;side[+(p.x>0)].push(P)}}
+side.forEach((a,k)=>{let y=4;a.sort((a,b)=>a.py-b.py).forEach(P=>{y=Math.max(y,P.py-10);const w=P.l.offsetWidth,x=k?W-w-4:4;P.l.style.left=x+'px';P.l.style.top=y+'px';paths+='M'+(k?x:x+w)+' '+(y+10)+'L'+P.px+' '+P.py+'m-2 0h4';y+=24})});$('#lead').setAttribute('d',paths)}
+// пошаговый разбор
+const STEPS=[
+{name:'Подготовка воздуха',d:'Воздух из сети очищается, получает рабочее давление и идёт на машину.',c:'Оператор открывает отсечной клапан, ПЛК включает электроклапан подачи.',p:['Сеть предприятия','Отсечной клапан','Фильтр-регулятор с манометром','Электроклапан подачи','Шланги по колонне и стреле','Эжектор и регулятор цилиндров'],u:['frl','ejector','reg'],l:'sc',g:[['plc','frl']],s:{},a:[[()=>{},3]],view:'f',first:1},
+{name:'Выход в позицию над стопкой',d:'Захват наверху идёт к стопке. Вакуум выключен, штоки цилиндров выдвинуты.',c:'ПЛК командует приводом перемещения. Распределитель 5/2 держит канал A под давлением.',p:['ПЛК: команда «к стопке»','Привод колонны','Стрела и захват над стопкой'],u:['boom','valve','cups'],l:'a',g:[['plc','boom']],s:{x:0},a:[[()=>t.x=-9]],view:'w'},
+{name:'Опускание и поиск листа',d:'Высота стопки меняется, поэтому захват опускается, пока щуп не найдёт верхний лист.',c:'Два индуктивных датчика: первый даёт замедление, второй останов.',p:['Щуп касается листа и поднимается','Флажок щупа входит в зону нижнего датчика: замедление','Затем в зону верхнего: стоп','ПЛК останавливает привод высоты'],u:['probe','cups','boom'],l:'a',g:[['probe','plc'],['plc','boom']],s:{},a:[[()=>t.y=contact()]]},
+{name:'Захват листа вакуумом',d:'Эжектор создаёт разрежение, атмосферное давление прижимает лист к присоскам.',c:'ПЛК подаёт 24 В на катушку клапана эжектора.',p:['Сжатый воздух входит в эжектор','Проходит сопло и выходит в глушитель','Поток увлекает воздух из фильтра','Фильтр отсасывает из распределительного блока','Блок отсасывает из-под четырёх присосок'],u:['ejector','filter','dist','cups'],l:'sv',g:[['plc','ejector']],s:{y:7.66},a:[[()=>vac=true,4]]},
+{name:'Отделение края от стопки',d:'Штоки на одном торце втягиваются и отгибают край, чтобы нижний лист отлип. Вакуум продолжает держать.',c:'ПЛК переключает катушку распределителя 5/2.',p:['Воздух из регулятора входит в распределитель','Канал B идёт в нижние порты цилиндров','Поршни поднимаются','Воздух над поршнями уходит по каналу A и сбрасывается распределителем'],u:['reg','valve','cups'],l:'cbv',g:[['plc','valve']],s:{y:7.66,held:1},a:[[()=>t.p=1,3]]},
+{name:'Выравнивание листа',d:'Штоки снова выдвигаются, край опускается.',c:'ПЛК возвращает распределитель в исходное положение.',p:['Регулятор','Распределитель 5/2','Канал A: в верхние порты','Поршни идут вниз, канал B сбрасывается'],u:['reg','valve','cups'],l:'cav',g:[['plc','valve']],s:{y:7.66,p:1,held:1},a:[[()=>t.p=0,2]]},
+{name:'Подъём с листом',d:'Захват поднимает один лист над стопкой.',c:'ПЛК командует приводом высоты, клапан эжектора остаётся включён.',p:['Эжектор держит разрежение','Присоски держат лист','Привод поднимает стрелу'],u:['boom','cups','ejector'],l:'sv',g:[['plc','boom'],['plc','ejector']],s:{y:7.66,held:1},a:[[()=>t.y=10]]},
+{name:'Перенос к поддону',d:'Лист едет от стопки к поддону.',c:'ПЛК командует приводом перемещения.',p:['Стопка','Колонна идёт по рельсу','Поддон'],u:['boom','cups'],l:'sv',g:[['plc','boom']],s:{held:1},a:[[()=>t.x=9]],view:'w'},
+{name:'Опускание на поддон',d:'Захват опускается, пока щуп с листом не определят поверхность.',c:'Датчики высоты и ПЛК.',p:['Привод опускает захват','Лист ложится на поддон','ПЛК останавливает привод'],u:['boom','probe','cups'],l:'v',g:[['probe','plc'],['plc','boom']],s:{x:9,held:1},a:[[()=>t.y=contact()]]},
+{name:'Отпускание и сдув',d:'Разрежение снимается, короткий импульс воздуха отрывает лист от присосок.',c:'ПЛК выключает вакуум и включает сдув.',p:['Воздух идёт обратно от эжектора','Через фильтр в распределительный блок','Из блока в четыре присоски','Лист остаётся на поддоне'],u:['ejector','filter','dist','cups'],l:'sv',g:[['plc','ejector']],s:{x:9,y:4.18,held:1},a:[[()=>{vac=false;blow=true},3],[()=>blow=false]]},
+{name:'Подъём и возврат',d:'Пустой захват поднимается и идёт к стопке. Дальше цикл повторяется с шага 3.',c:'ПЛК командует приводами высоты и перемещения.',p:['Подъём от поддона','Перемещение по рельсу','Позиция над стопкой'],u:['boom','cups'],l:'a',g:[['plc','boom']],s:{x:9,y:4.18,m:1,n:29},a:[[()=>t.y=10],[()=>t.x=-9]],view:'w'}];
+function light(u){for(const id in parts){const on=u.includes(id);parts[id].g.traverse(o=>{const M=o.material;if(!M)return;const q=M.userData.q||(M.userData.q=[M.opacity,M.transparent]),d=u.length&&!on&&['ejector','filter','dist','reg','valve','probe'].includes(id);M.emissive.set(on&&id!=='boom'?0x3d2c00:0);M.transparent=d||q[1];M.opacity=d?.2:q[0];M.needsUpdate=true})}}
+function goStep(i){idx=i=(i+STEPS.length)%STEPS.length;gs=STEPS[i];const{held:h,n:nn,m:mm,...pos}=gs.s;run([]);Object.assign(v,{x:-9,y:10,r:0,p:0,e:0},pos);Object.assign(t,v);held=vac=!!h;blow=false;n=nn??(h?29:30);m=mm??0;fall=null;last='';idle=0;inside=gs.u.includes('valve');sel=pick=null;$('#info').style.display='none';
+queue=[step(gs.name,()=>{},1.2),...gs.a.map(([f,w])=>step(gs.name,f,w||.8))];light(gs.u);
+follow=!gs.view;fly=gs.view==='f'?[V(-19,6,-8),V(-15,9,6)]:gs.view==='w'?[V(0,6,-2),V(7,17,31)]:[V(v.x,v.y-1,0),V(v.x+9,v.y+8,14)];
+$('#guide').innerHTML=`<div class="row">${STEPS.map((_,k)=>`<button data-k="${k}" class="${k===i?'on':''}">${k+1}</button>`).join('')}</div><div class="row"><button data-a="prev">Назад</button><button data-a="re">Повторить</button><button data-a="next">Дальше</button><button data-a="auto" class="${auto?'on':''}">Авто</button><button data-a="exit">Выйти</button></div><h2>Шаг ${i+1}. ${gs.name}</h2><p>${gs.d}</p><h3>Кто управляет</h3><p>${gs.c}</p><h3>Откуда и куда</h3><ol>${gs.p.map(a=>`<li>${a}</li>`).join('')}</ol><h3>Участвуют</h3><div class="row">${gs.u.map(id=>`<button data-p="${id}">${parts[id].name}</button>`).join('')}</div><p><small>Жёлтый пунктир: электрический сигнал (условно, это не провод). Логика управления восстановлена по фото, сверьте со схемой машины.</small></p>`}
+function open_(on){$('#guide').hidden=!on;$('#go').hidden=on;document.body.classList.toggle('stepping',on);if(on)goStep(0);else{gs=null;auto=follow=inside=vac=blow=false;run([]);light([])}}
+$('#go').onclick=()=>open_(true);
+$('#guide').onclick=e=>{const d=e.target.dataset;if(d.k)goStep(+d.k);if(d.p){const u=gs.u;show(d.p);follow=false;light(u)}const a=d.a;if(a==='prev')goStep(idx-1);if(a==='next')goStep(idx+1);if(a==='re')goStep(idx);if(a==='auto'){auto=!auto;e.target.classList.toggle('on',auto)}if(a==='exit')open_(false)};
+const sig=[0,1].map(()=>{const l=new T3.Line(new T3.BufferGeometry().setFromPoints(Array.from({length:41},()=>V(0,0,0))),new T3.LineDashedMaterial({color:0xe59a00,dashSize:.35,gapSize:.2,depthTest:false}));S.add(l);const d=mesh(new T3.SphereGeometry(.2,10,8),0xffc400,0,0,0,S,{emissive:0xf2a900,depthTest:false});d.castShadow=false;l.renderOrder=d.renderOrder=9;l.frustumCulled=false;l.raycast=d.raycast=()=>{};return{l,d}});
+const at=id=>id==='plc'?V(-19,9.6,-9):parts[id].g.localToWorld(parts[id].a.clone());
+function guideTick(){requestAnimationFrame(guideTick);sig.forEach((o,i)=>{const q=gs&&gs.g[i];o.l.visible=o.d.visible=!!q;if(!q)return;const a=at(q[0]),b=at(q[1]),c=new T3.QuadraticBezierCurve3(a,a.clone().add(b).multiplyScalar(.5).add(V(0,4,0)),b),A=o.l.geometry.attributes.position;c.getPoints(40).forEach((p,j)=>A.setXYZ(j,p.x,p.y,p.z));A.needsUpdate=true;o.l.computeLineDistances();o.d.position.copy(c.getPoint(performance.now()/1400%1))});
+if(gs&&auto&&!cur&&!queue.length){idle+=1/60;if(idle>4)goStep(idx+1)}}
+guideTick();
+// эжектор в разрезе
+const fig=document.createElement('div');fig.className='ejf';
+fig.innerHTML=`<style>.ejf svg{position:static;width:100%;height:auto;stroke:none;fill:currentColor;font-size:11px}.ejf.big{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(820px,96vw);max-height:96vh;overflow:auto;z-index:20;background:var(--panel);border:2px solid var(--hot);padding:12px}</style><h3>Эжектор изнутри</h3><div class="row"><button data-e="auto">По кругу</button><button data-e="vac">Вакуум</button><button data-e="blow">Сдув</button><button data-e="big">Крупнее</button></div><svg viewBox="0 0 360 195" role="img" aria-label="Разрез эжектора"><rect x="14" y="26" width="276" height="142" rx="6" fill="#98a4ab"/><g style="fill:var(--bg)"><path d="M0 104H90L140 112V118L90 126H0Z"/><path d="M140 92H180V108L290 98V132L180 122V138H140Z"/><path d="M150 2H170V96H150Z"/><path d="M22 104V32H150V48H38V104Z"/></g><rect x="290" y="94" width="48" height="42" rx="6" fill="#eeeade"/><path d="M300 100v30M310 100v30M320 100v30" stroke="#999" stroke-dasharray="3 4" style="stroke:#888"/><rect class="v1" x="56" y="104" width="9" height="22" fill="#222"/><rect class="v2" x="90" y="32" width="9" height="16" fill="#222"/><g class="pts"></g><g fill="#101a20"><text x="42" y="80">клапан 1</text><text x="70" y="64">клапан сдува</text><text x="18" y="142">сжатый воздух</text><text x="100" y="158">сопло</text><text x="208" y="158">диффузор</text><text class="pr" x="178" y="76" font-weight="600"></text></g><path d="M115 146V123M232 146V128M160 176V139" style="stroke:currentColor;fill:none"/><text x="112" y="188">камера разрежения</text><text x="292" y="156">глушитель</text><text x="176" y="16">к фильтру и присоскам</text></svg><p class="cap"></p><p><small>Типовая схема эжектора со сдувом, не чертёж вашего блока. Есть ли в нём клапан сдува, проверьте по паспорту.</small></p>`;
+const q=c=>fig.querySelector(c),dotsE=Array.from({length:36},()=>{const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('r',2.8);q('.pts').append(c);return c});
+const CAP={vac:'Вакуум. Клапан 1 открыт. В узком сопле воздух сильно разгоняется. Быстрая струя увлекает за собой воздух из камеры и уносит его через диффузор в глушитель. В канале присосок возникает разрежение.',blow:'Сдув. Клапан 1 закрыт, струи нет. Открыт клапан сдува: сжатый воздух идёт прямо в вакуумный канал и отталкивает лист от присосок.',off:'Пауза. Оба клапана закрыты, в канале атмосферное давление.'};
+let mode='auto',t0=0,shown='';
+function along(p,u){const L=p.slice(1).map((b,i)=>Math.hypot(b[0]-p[i][0],b[1]-p[i][1]));let d=u*L.reduce((a,b)=>a+b),i=0;while(i<L.length-1&&d>L[i])d-=L[i++];const k=d/L[i];return[p[i][0]+(p[i+1][0]-p[i][0])*k,p[i][1]+(p[i+1][1]-p[i][1])*k]}
+function ejTick(now){requestAnimationFrame(ejTick);if(!fig.isConnected)return;let ph=mode;if(mode==='auto'){const c=Math.max(0,now-t0)/1000%11;ph=c<5?'vac':c<9?'blow':'off'}
+if(ph!==shown){shown=ph;q('.cap').textContent=CAP[ph];q('.pr').textContent={vac:'разрежение',blow:'давление',off:'атмосфера'}[ph];q('.v1').setAttribute('y',ph==='vac'?82:104);q('.v2').setAttribute('y',ph==='blow'?14:32)}
+dotsE.forEach((o,i)=>{let x,y,col='#d8362f',on=ph!=='off';if(ph==='blow'){[x,y]=along([[0,115],[30,115],[30,40],[160,40],[160,3]],(now/3000+i/36)%1)}else if(i<18){const u=(now/2200+i/18)%1;x=u<.45?u*200:u<.6?90+(u-.45)*600:u<.8?180+(u-.6)*550:290+(u-.8)*325;y=115+Math.sin(i*7)*(x<90?7:x<140?7-(x-90)*.1:x<180?2:Math.min(12,2+(x-180)*.1))}else{col='#8b45f0';[x,y]=along([[160,3],[160,100],[190,112],[290,120],[356,124]],(now/2800+i/18)%1)}o.style.display=on?'':'none';o.setAttribute('cx',x);o.setAttribute('cy',y);o.setAttribute('fill',col)});
+fig.querySelectorAll('[data-e]').forEach(b=>b.classList.toggle('on',b.dataset.e===mode))}
+requestAnimationFrame(ejTick);
+fig.onclick=e=>{const k=e.target.dataset.e;if(!k)return;e.stopPropagation();if(k==='big'){e.target.textContent=fig.classList.toggle('big')?'Свернуть':'Крупнее';return}mode=k;t0=performance.now();auto=false};
+const goBase=goStep;goStep=i=>{goBase(i);fig.classList.remove('big');q('[data-e="big"]').textContent='Крупнее';if(idx===3||idx===9){mode=idx===3?'vac':'auto';t0=performance.now();$('#guide h2').nextElementSibling.after(fig)}};
+requestAnimationFrame(frame);
+</script></body></html>
